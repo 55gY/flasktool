@@ -1,0 +1,471 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>工具箱（纯静态版）</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%}
+body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;width:100%;max-width:980px;margin:0 auto;padding:12px 16px;line-height:1.6;color:#222;height:100vh;overflow:hidden;display:flex;flex-direction:column}
+h1{font-size:24px;margin:0 0 6px;flex:none}
+body>p.muted{margin:0 0 8px;flex:none}
+.tabs{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0;flex:none}
+.tabs button{padding:8px 14px;background:#f3f4f6;color:#222;border:1px solid #e5e7eb;border-radius:999px;cursor:pointer;font-size:14px}
+.tabs button.active{background:#2563eb;color:#fff;border-color:#2563eb}
+.tool{display:none}.tool.active{display:flex;flex-direction:column;flex:1;min-height:0}
+#tool-container{display:flex;flex-direction:column;flex:1;min-height:0}
+.tool.active>p.muted{flex:none;margin:8px 0 0}
+textarea,input[type=text],input[type=number]{width:100%;box-sizing:border-box;padding:9px;border:1px solid #d1d5db;border-radius:8px;font-size:14px}
+textarea{min-height:140px;font-family:ui-monospace,Consolas,monospace}
+button.submit{padding:9px 18px;background:#2563eb;color:#fff;border:0;border-radius:8px;cursor:pointer;font-size:14px;margin-top:12px}
+button.submit:hover{background:#1d4ed8}
+pre{background:#fff;padding:12px;margin:0;overflow:auto;white-space:pre-wrap;word-break:break-all;min-height:40px}
+label{display:block;margin:10px 0 4px;font-weight:600;font-size:14px}
+.muted{color:#6b7280;font-size:13px}
+.radio label{display:inline;font-weight:400;margin-right:16px}
+/* 自隐藏 Toast，替代全部弹窗 */
+.toast{position:fixed;top:50%;left:50%;transform:translate(-50%,-50%) scale(.96);background:rgba(0,0,0,.78);color:#fff;padding:14px 28px;border-radius:8px;font-size:16px;z-index:9999;opacity:0;transition:opacity .25s,transform .25s;pointer-events:none;white-space:nowrap}
+.toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+/* 左右布局：左侧输入、右侧输出 */
+.jwrap{display:flex;gap:12px;align-items:stretch;flex:1;min-height:0}
+.jleft,.jright{flex:1 1 0;min-width:0;height:100%;min-height:0}
+.jleft{display:flex;flex-direction:column}
+.jleft textarea{flex:1;height:auto;min-height:0;max-height:none;width:100%;resize:none;overflow:auto}
+.jright{overflow:auto;border:1px solid #d1d5db;border-radius:8px;background:#fff}
+.jright-head{background:#4b5563;color:#fff;padding:8px 12px;font-size:14px;position:sticky;top:0;z-index:2}
+@media (max-width:700px){body{overflow:hidden;height:100vh}.tool.active{display:flex;flex-direction:column;flex:1;min-height:0}.jwrap{flex-direction:column;overflow:hidden;flex:1;min-height:0;height:auto;gap:8px}.jleft{flex:none;height:auto;width:100%;overflow:visible}.jleft textarea{height:200px;flex:none}.jright{flex:1;min-height:0;height:auto;width:100%}}
+.jout{font-family:ui-monospace,Consolas,monospace;font-size:14px}
+/* JSON 工具栏：只剩 5 个按钮，颜色区分 */
+.jtoolbar{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;align-items:center}
+/* 隐藏所有滚动条（仍可滚动，只是不显示轨道）：解决窄屏下 jwrap / 页面出现滚动条 */
+html,body,.jwrap,.jright,.jleft textarea,.json-tree{scrollbar-width:none;-ms-overflow-style:none}
+html::-webkit-scrollbar,body::-webkit-scrollbar,.jwrap::-webkit-scrollbar,.jright::-webkit-scrollbar,.jleft textarea::-webkit-scrollbar,.json-tree::-webkit-scrollbar{display:none;width:0;height:0}
+.jtoolbar button{padding:7px 14px;color:#fff;border:0;border-radius:6px;cursor:pointer;font-size:13px}
+.btn-compress{background:#14b8a6}
+.btn-compress.active{background:#0f766e}
+.btn-expand{background:#2563eb}
+.btn-collapse{background:#64748b}
+.btn-clear{background:#f97316}
+.btn-copy{background:#16a34a}
+/* JSON 输入框随窗口高度自适应 */
+#tool-json .jleft .jtoolbar{margin:0 0 8px;flex:none}
+.json-tree{font-family:ui-monospace,Consolas,monospace;font-size:14px;line-height:1.75;padding:12px;white-space:nowrap}
+.jkey{color:#1d4ed8}
+.jstr{color:#15803d}
+.jnum{color:#c2410c}
+.jbool{color:#7c3aed}
+.jnull{color:#9ca3af;font-style:italic}
+.jtoggle{cursor:pointer;color:#6b7280;user-select:none;display:inline-block;width:16px;text-align:center}
+.jtype{color:#9ca3af;font-size:11px;background:#f3f4f6;border-radius:4px;padding:1px 5px;margin-left:5px}
+.jidx{color:#6b7280}
+.jchildren{margin-left:18px;border-left:1px dotted #e5e7eb;padding-left:6px}
+.jchildren.hidden{display:none}
+.jbrace{cursor:pointer;color:#374151}
+.jcount{color:#9ca3af}
+.jerr{color:#dc2626;padding:12px;font-family:monospace;white-space:pre-wrap}
+.jplain{font-family:monospace;font-size:14px;padding:12px;white-space:pre-wrap;word-break:break-all}
+</style></head><body>
+<h1>🧰 工具箱</h1>
+<p class="muted">纯静态单文件版 · 8 个工具全在浏览器里算 · 无服务器，不会被删</p>
+<div id="toast" class="toast"></div>
+<div class="tabs" id="tabs">
+  <button data-tool="json" class="active">JSON 格式化</button>
+  <button data-tool="timestamp">时间戳</button>
+  <button data-tool="base64">Base64</button>
+  <button data-tool="hash">Hash</button>
+  <button data-tool="uuid">UUID</button>
+  <button data-tool="password">密码生成</button>
+  <button data-tool="url">URL 编解码</button>
+  <button data-tool="text">文本工具</button>
+</div>
+
+<div id="tool-container">
+<div class="tool active" id="tool-json">
+  <div class="jwrap">
+    <div class="jleft">
+      <div class="jtoolbar">
+        <button id="btn-min" class="btn-compress" onclick="toggleCompress()">JSON压缩</button>
+        <button class="btn-expand" onclick="expandAll()">展开</button>
+        <button class="btn-collapse" onclick="collapseAll()">折叠</button>
+        <button class="btn-clear" onclick="clearJson()">🗑 清空</button>
+        <button class="btn-copy" onclick="copyJson()">复制</button>
+      </div>
+      <textarea id="json-in" placeholder='{"title": "json在线解析", "功能": ["JSON美化", "高亮显示"]}'></textarea>
+    </div>
+    <div class="jright"><div class="jright-head">结果输出</div><div id="json-tree" class="json-tree">在左侧输入 JSON…</div></div>
+  </div>
+  <p class="muted">提示：点 ▾ / ▸ 或 { } [ ] 可以展开 / 折叠任意一层；默认已开启高亮、显示数据类型、显示数组角标。</p>
+</div>
+
+<div class="tool" id="tool-timestamp">
+  <div class="jwrap">
+    <div class="jleft">
+      <p class="muted" id="now-line"></p>
+      <label>时间戳 → 日期，填秒或毫秒；日期 → 时间戳，填 2026-11-25 15:00:00</label>
+      <input type="text" id="ts-in" placeholder="1764050000 或 2026-11-25 15:00:00">
+      <div class="radio"><label><input type="radio" name="ts-mode" value="to_date" checked> 时间戳 → 日期</label>
+      <label><input type="radio" name="ts-mode" value="to_ts"> 日期 → 时间戳</label></div>
+      <button class="submit" onclick="doTimestamp()">转换</button>
+    </div>
+    <div class="jright"><div class="jright-head">结果输出</div><pre id="ts-out" class="jout">等你输入…</pre></div>
+  </div>
+</div>
+
+<div class="tool" id="tool-base64">
+  <div class="jwrap">
+    <div class="jleft">
+      <label>输入文本</label><textarea id="b64-in"></textarea>
+      <div class="radio"><label><input type="radio" name="b64-mode" value="encode" checked> 编码</label>
+      <label><input type="radio" name="b64-mode" value="decode"> 解码</label></div>
+      <button class="submit" onclick="doBase64()">转换</button>
+    </div>
+    <div class="jright"><div class="jright-head">结果输出</div><pre id="b64-out" class="jout">等你输入…</pre></div>
+  </div>
+</div>
+
+<div class="tool" id="tool-hash">
+  <div class="jwrap">
+    <div class="jleft">
+      <label>输入文本</label><input type="text" id="hash-in" placeholder="要算 hash 的文本">
+      <button class="submit" onclick="doHash()">计算</button>
+    </div>
+    <div class="jright"><div class="jright-head">结果输出</div><pre id="hash-out" class="jout">等你输入…</pre></div>
+  </div>
+</div>
+
+<div class="tool" id="tool-uuid">
+  <div class="jwrap">
+    <div class="jleft">
+      <label>一次生成几个（1-50）</label><input type="number" id="uuid-n" value="5" min="1" max="50">
+      <button class="submit" onclick="loadUuid()">生成 UUID</button>
+    </div>
+    <div class="jright"><div class="jright-head">结果输出</div><pre id="uuid-out" class="jout">点生成…</pre></div>
+  </div>
+</div>
+
+<div class="tool" id="tool-password">
+  <div class="jwrap">
+    <div class="jleft">
+      <label>长度（4-64）</label><input type="number" id="pw-len" value="16" min="4" max="64">
+      <label><input type="checkbox" id="pw-sym" checked> 包含符号 !@#$%^&amp;*</label>
+      <button class="submit" onclick="doPassword()">生成密码</button>
+    </div>
+    <div class="jright"><div class="jright-head">结果输出</div><pre id="pw-out" class="jout">点生成…</pre></div>
+  </div>
+</div>
+
+<div class="tool" id="tool-url">
+  <div class="jwrap">
+    <div class="jleft">
+      <label>输入文本 / URL</label><textarea id="url-in"></textarea>
+      <div class="radio"><label><input type="radio" name="url-mode" value="encode" checked> 编码</label>
+      <label><input type="radio" name="url-mode" value="decode"> 解码</label></div>
+      <button class="submit" onclick="doUrl()">转换</button>
+    </div>
+    <div class="jright"><div class="jright-head">结果输出</div><pre id="url-out" class="jout">等你输入…</pre></div>
+  </div>
+</div>
+
+<div class="tool" id="tool-text">
+  <div class="jwrap">
+    <div class="jleft">
+      <label>输入文本</label><textarea id="text-in"></textarea>
+      <div class="radio"><label><input type="radio" name="text-mode" value="count" checked> 字数统计</label>
+      <label><input type="radio" name="text-mode" value="upper"> 转大写</label>
+      <label><input type="radio" name="text-mode" value="lower"> 转小写</label>
+      <label><input type="radio" name="text-mode" value="reverse"> 反转</label></div>
+      <button class="submit" onclick="doText()">处理</button>
+    </div>
+    <div class="jright"><div class="jright-head">结果输出</div><pre id="text-out" class="jout">等你输入…</pre></div>
+  </div>
+</div>
+
+</div>
+
+<script>
+/* 自隐藏 Toast，替代全部弹窗 */
+let _toastTimer = null;
+function showToast(msg){
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(()=>t.classList.remove('show'), 2000);
+}
+function val(id){return document.getElementById(id).value;}
+function radio(name){return document.querySelector('input[name="'+name+'"]:checked').value;}
+function show(outId, text){document.getElementById(outId).textContent = text;}
+function fmtDate(d){
+  const p = n => String(n).padStart(2,'0');
+  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes())+':'+p(d.getSeconds());
+}
+function fmtDateUTC(d){
+  const p = n => String(n).padStart(2,'0');
+  return d.getUTCFullYear()+'-'+p(d.getUTCMonth()+1)+'-'+p(d.getUTCDate())+' '+p(d.getUTCHours())+':'+p(d.getUTCMinutes())+':'+p(d.getUTCSeconds());
+}
+/* ---- 本地版各工具：原来走 /api/*，现在全在浏览器里算 ---- */
+function doTimestamp(){
+  const raw = val('ts-in').trim();
+  try{
+    if(radio('ts-mode')==='to_ts'){
+      const m = raw.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})/);
+      if(!m) throw new Error('日期格式不对，用 2026-11-25 15:00:00');
+      const dt = new Date(+m[1], +m[2]-1, +m[3], +m[4], +m[5], +m[6]);
+      if(isNaN(dt)) throw new Error('日期无效');
+      show('ts-out', 'Unix 秒：'+Math.floor(dt.getTime()/1000)+'\nUnix 毫秒：'+dt.getTime());
+    } else {
+      let ts = parseFloat(raw);
+      if(isNaN(ts)) throw new Error('不是数字');
+      if(ts > 1e12) ts /= 1000;
+      const d = new Date(ts*1000);
+      show('ts-out', 'UTC：'+fmtDateUTC(d)+'\n本地：'+fmtDate(d));
+    }
+  }catch(e){ show('ts-out', '❌ 解析失败：'+e.message); }
+}
+function doBase64(){
+  const text = val('b64-in');
+  try{
+    if(radio('b64-mode')==='decode'){
+      const bytes = Uint8Array.from(atob(text.trim()), c=>c.charCodeAt(0));
+      show('b64-out', new TextDecoder().decode(bytes));
+    } else {
+      const bytes = new TextEncoder().encode(text);
+      let bin = ''; bytes.forEach(b=>bin += String.fromCharCode(b));
+      show('b64-out', btoa(bin));
+    }
+  }catch(e){ show('b64-out', '❌ '+e.message); }
+}
+/* MD5 纯 JS 实现（Web Crypto 不提供 MD5），其余走 crypto.subtle */
+function md5(input){
+  function rl(n,c){return (n<<c)|(n>>>(32-c));}
+  function add(x,y){const l=(x&0xFFFF)+(y&0xFFFF),m=(x>>16)+(y>>16)+(l>>16);return (m<<16)|(l&0xFFFF);}
+  function f(x,y,z){return (x&y)|(~x&z);} function g(x,y,z){return (x&z)|(y&~z);}
+  function h(x,y,z){return x^y^z;} function i(x,y,z){return y^(x|~z);}
+  function ff(a,b,c,d,x,s,ac){a=add(a,add(add(f(b,c,d),x),ac));return add(rl(a,s),b);}
+  function gg(a,b,c,d,x,s,ac){a=add(a,add(add(g(b,c,d),x),ac));return add(rl(a,s),b);}
+  function hh(a,b,c,d,x,s,ac){a=add(a,add(add(h(b,c,d),x),ac));return add(rl(a,s),b);}
+  function ii(a,b,c,d,x,s,ac){a=add(a,add(add(i(b,c,d),x),ac));return add(rl(a,s),b);}
+  function toWords(s){const w=[];for(let n=0;n<s.length;n++)w[n>>2]|=s.charCodeAt(n)<<((n%4)<<3);return w;}
+  function toHex(l){let s='';for(let n=0;n<l.length*4;n++)s+=('0'+((l[n>>2]>>((n%4)<<3))&0xFF).toString(16)).slice(-2);return s;}
+  const bytes = new TextEncoder().encode(input);
+  let s=''; bytes.forEach(b=>s+=String.fromCharCode(b));
+  const x = toWords(unescape(encodeURIComponent(input)));
+  const bitLen = bytes.length*8;
+  x[bitLen>>5] |= 0x80 << (bitLen%32);
+  x[(((bitLen+64)>>>9)<<4)+14] = bitLen;
+  let a=0x67452301,b=0xEFCDAB89,c=0x98BADCFE,d=0x10325476;
+  for(let k=0;k<x.length;k+=16){
+    const oa=a,ob=b,oc=c,od=d;
+    a=ff(a,b,c,d,x[k+0],7,0xD76AA478);d=ff(d,a,b,c,x[k+1],12,0xE8C7B756);c=ff(c,d,a,b,x[k+2],17,0x242070DB);b=ff(b,c,d,a,x[k+3],22,0xC1BDCEEE);
+    a=ff(a,b,c,d,x[k+4],7,0xF57C0FAF);d=ff(d,a,b,c,x[k+5],12,0x4787C62A);c=ff(c,d,a,b,x[k+6],17,0xA8304613);b=ff(b,c,d,a,x[k+7],22,0xFD469501);
+    a=ff(a,b,c,d,x[k+8],7,0x698098D8);d=ff(d,a,b,c,x[k+9],12,0x8B44F7AF);c=ff(c,d,a,b,x[k+10],17,0xFFFF5BB1);b=ff(b,c,d,a,x[k+11],22,0x895CD7BE);
+    a=ff(a,b,c,d,x[k+12],7,0x6B901122);d=ff(d,a,b,c,x[k+13],12,0xFD987193);c=ff(c,d,a,b,x[k+14],17,0xA679438E);b=ff(b,c,d,a,x[k+15],22,0x49B40821);
+    a=gg(a,b,c,d,x[k+1],5,0xF61E2562);d=gg(d,a,b,c,x[k+6],9,0xC040B340);c=gg(c,d,a,b,x[k+11],14,0x265E5A51);b=gg(b,c,d,a,x[k+0],20,0xE9B6C7AA);
+    a=gg(a,b,c,d,x[k+5],5,0xD62F105D);d=gg(d,a,b,c,x[k+10],9,0x02441453);c=gg(c,d,a,b,x[k+15],14,0xD8A1E681);b=gg(b,c,d,a,x[k+4],20,0xE7D3FBC8);
+    a=gg(a,b,c,d,x[k+9],5,0x21E1CDE6);d=gg(d,a,b,c,x[k+14],9,0xC33707D6);c=gg(c,d,a,b,x[k+3],14,0xF4D50D87);b=gg(b,c,d,a,x[k+8],20,0x455A14ED);
+    a=gg(a,b,c,d,x[k+13],5,0xA9E3E905);d=gg(d,a,b,c,x[k+2],9,0xFCEFA3F8);c=gg(c,d,a,b,x[k+7],14,0x676F02D9);b=gg(b,c,d,a,x[k+12],20,0x8D2A4C8A);
+    a=hh(a,b,c,d,x[k+5],4,0xFFFA3942);d=hh(d,a,b,c,x[k+8],11,0x8771F681);c=hh(c,d,a,b,x[k+11],16,0x6D9D6122);b=hh(b,c,d,a,x[k+14],23,0xFDE5380C);
+    a=hh(a,b,c,d,x[k+1],4,0xA4BEEA44);d=hh(d,a,b,c,x[k+4],11,0x4BDECFA9);c=hh(c,d,a,b,x[k+7],16,0xF6BB4B60);b=hh(b,c,d,a,x[k+10],23,0xBEBFBC70);
+    a=hh(a,b,c,d,x[k+13],4,0x289B7EC6);d=hh(d,a,b,c,x[k+0],11,0xEAA127FA);c=hh(c,d,a,b,x[k+3],16,0xD4EF3085);b=hh(b,c,d,a,x[k+6],23,0x04881D05);
+    a=hh(a,b,c,d,x[k+9],4,0xD9D4D039);d=hh(d,a,b,c,x[k+12],11,0xE6DB99E5);c=hh(c,d,a,b,x[k+15],16,0x1FA27CF8);b=hh(b,c,d,a,x[k+2],23,0xC4AC5665);
+    a=ii(a,b,c,d,x[k+0],6,0xF4292244);d=ii(d,a,b,c,x[k+7],10,0x432AFF97);c=ii(c,d,a,b,x[k+14],15,0xAB9423A7);b=ii(b,c,d,a,x[k+5],21,0xFC93A039);
+    a=ii(a,b,c,d,x[k+12],6,0x655B59C3);d=ii(d,a,b,c,x[k+3],10,0x8F0CCC92);c=ii(c,d,a,b,x[k+10],15,0xFFEFF47D);b=ii(b,c,d,a,x[k+1],21,0x85845DD1);
+    a=ii(a,b,c,d,x[k+8],6,0x6FA87E4F);d=ii(d,a,b,c,x[k+15],10,0xFE2CE6E0);c=ii(c,d,a,b,x[k+6],15,0xA3014314);b=ii(b,c,d,a,x[k+13],21,0x4E0811A1);
+    a=ii(a,b,c,d,x[k+4],6,0xF7537E82);d=ii(d,a,b,c,x[k+11],10,0xBD3AF235);c=ii(c,d,a,b,x[k+2],15,0x2AD7D2BB);b=ii(b,c,d,a,x[k+9],21,0xEB86D391);
+    a=add(a,oa);b=add(b,ob);c=add(c,oc);d=add(d,od);
+  }
+  return toHex([a,b,c,d]);
+}
+async function doHash(){
+  const text = val('hash-in');
+  const m = md5(text);
+  if(!window.crypto || !crypto.subtle){
+    show('hash-out', 'MD5：'+m+'\nSHA1/SHA256：当前环境不支持 Web Crypto（需 https 或 localhost 打开）');
+    return;
+  }
+  const buf = new TextEncoder().encode(text);
+  const hex = b => [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+  const [s1, s256] = await Promise.all([
+    crypto.subtle.digest('SHA-1', buf).then(hex),
+    crypto.subtle.digest('SHA-256', buf).then(hex)
+  ]);
+  show('hash-out', 'MD5：'+m+'\nSHA1：'+s1+'\nSHA256：'+s256);
+}
+function loadUuid(){
+  let n = parseInt(val('uuid-n') || '5', 10);
+  if(isNaN(n)) n = 5;
+  n = Math.min(Math.max(n, 1), 50);
+  const one = () => {
+    if(crypto.randomUUID) return crypto.randomUUID();
+    const b = new Uint8Array(16); crypto.getRandomValues(b);
+    b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+    const h = [...b].map(x=>x.toString(16).padStart(2,'0')).join('');
+    return h.slice(0,8)+'-'+h.slice(8,12)+'-'+h.slice(12,16)+'-'+h.slice(16,20)+'-'+h.slice(20);
+  };
+  show('uuid-out', Array.from({length:n}, one).join('\n'));
+}
+function doPassword(){
+  let length = parseInt(val('pw-len'), 10);
+  if(isNaN(length)) length = 16;
+  length = Math.min(Math.max(length, 4), 64);
+  let alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  if(document.getElementById('pw-sym').checked) alphabet += '!@#$%^&*';
+  const rnd = new Uint32Array(length);
+  crypto.getRandomValues(rnd);
+  show('pw-out', Array.from(rnd, x=>alphabet[x % alphabet.length]).join(''));
+}
+function doUrl(){
+  const text = val('url-in');
+  try{
+    const out = radio('url-mode')==='encode'
+      ? encodeURIComponent(text).replace(/[!()*']/g, c=>'%'+c.charCodeAt(0).toString(16).toUpperCase())
+      : decodeURIComponent(text);
+    show('url-out', out);
+  }catch(e){ show('url-out', '❌ '+e.message); }
+}
+function doText(){
+  const raw = val('text-in');
+  const mode = radio('text-mode');
+  let out;
+  if(mode==='upper') out = raw.toUpperCase();
+  else if(mode==='lower') out = raw.toLowerCase();
+  else if(mode==='reverse') out = Array.from(raw).reverse().join('');
+  else out = '字符数：'+Array.from(raw).length+'\n去空格字符数：'+raw.replace(/ /g,'').replace(/\n/g,'').length+'\n行数：'+raw.split('\n').length+'\n单词数：'+(raw.trim()==='' ? 0 : raw.trim().split(/\s+/).length);
+  show('text-out', out);
+}
+/* 页签切换：纯静态，8 个工具都在页面里，点一下直接换，0 毫秒 */
+function showTool(name){
+  document.querySelectorAll('#tabs button').forEach(x=>x.classList.toggle('active', x.dataset.tool===name));
+  document.querySelectorAll('.tool').forEach(x=>x.classList.remove('active'));
+  document.getElementById('tool-'+name).classList.add('active');
+  if(name==='timestamp'){
+    const el = document.getElementById('now-line');
+    if(el) el.textContent = '现在：Unix 秒 '+Math.floor(Date.now()/1000);
+  } else if(name==='uuid'){ loadUuid(); }
+}
+document.getElementById('tabs').addEventListener('click', e=>{
+  const b = e.target.closest('button[data-tool]'); if(!b) return;
+  showTool(b.dataset.tool);
+});
+
+/* ---- JSON 树形查看器：默认左右、高亮、显示类型、显示角标 ---- */
+let jsonOpts = {highlight:true, showType:true, showIndex:true, mode:'format'};
+let lastParsed = null, lastPretty = '';
+const DEMO_SIMPLE = '{"title": "json在线解析", "功能": ["JSON美化", "高亮显示"]}';
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function typeName(v){
+  if(v===null) return 'null';
+  if(Array.isArray(v)) return 'array';
+  return typeof v;
+}
+function typeBadge(v){
+  return jsonOpts.showType ? '<span class="jtype">'+typeName(v)+'</span>' : '';
+}
+function primHtml(v){
+  if(v===null) return '<span class="jnull">null</span>';
+  if(typeof v==='string') return '<span class="jstr">"'+esc(v)+'"</span>';
+  if(typeof v==='number') return '<span class="jnum">'+v+'</span>';
+  if(typeof v==='boolean') return '<span class="jbool">'+v+'</span>';
+  return esc(String(v));
+}
+function isCollapsible(v){ return (typeof v==='object' && v!==null && (Array.isArray(v) ? v.length>0 : Object.keys(v).length>0)); }
+function nodeHtml(keyHtml, v, comma){
+  if(!isCollapsible(v)){
+    return '<div>'+keyHtml+primHtml(v)+typeBadge(v)+comma+'</div>';
+  }
+  const isArr = Array.isArray(v);
+  const open = isArr ? '[' : '{', close = isArr ? ']' : '}';
+  const count = isArr ? v.length+' items' : Object.keys(v).length+' keys';
+  let inner = '';
+  if(isArr){
+    v.forEach((item, i)=>{
+      const k = jsonOpts.showIndex ? '<span class="jidx">['+i+']</span>: ' : '';
+      inner += nodeHtml(k, item, i < v.length-1 ? ',' : '');
+    });
+  } else {
+    const keys = Object.keys(v);
+    keys.forEach((k, i)=>{
+      const kh = '<span class="jkey">"'+esc(k)+'"</span>: ';
+      inner += nodeHtml(kh, v[k], i < keys.length-1 ? ',' : '');
+    });
+  }
+  return '<div><span class="jtoggle" onclick="toggleNode(this)">▾</span>'+keyHtml
+    + '<span class="jbrace" onclick="toggleNode(this)">'+open+'</span>'
+    + '<span class="jcount" onclick="toggleNode(this)"> '+count+' </span>'+typeBadge(v)
+    + '<div class="jchildren">'+inner+'</div>'
+    + '<div><span class="jbrace">'+close+'</span>'+comma+'</div></div>';
+}
+function toggleNode(el){
+  const parent = el.parentElement;
+  const kids = parent.querySelector(':scope > .jchildren');
+  const tog = parent.querySelector(':scope > .jtoggle');
+  if(!kids) return;
+  const hidden = kids.classList.toggle('hidden');
+  if(tog) tog.textContent = hidden ? '▸' : '▾';
+  // 计数（2 keys / 2 items）始终保留，不改文本、不隐藏，折叠展开都可见
+}
+function expandAll(){
+  document.querySelectorAll('#json-tree .jchildren.hidden').forEach(el=>el.classList.remove('hidden'));
+  document.querySelectorAll('#json-tree .jtoggle').forEach(el=>el.textContent='▾');
+}
+function collapseAll(){
+  document.querySelectorAll('#json-tree .jchildren').forEach(el=>el.classList.add('hidden'));
+  document.querySelectorAll('#json-tree .jtoggle').forEach(el=>el.textContent='▸');
+}
+function renderJsonTree(){
+  const out = document.getElementById('json-tree');
+  const raw = val('json-in').trim();
+  if(!raw){ out.innerHTML = '在左侧输入 JSON…'; lastParsed=null; return; }
+  let obj;
+  try{ obj = JSON.parse(raw); }
+  catch(e){ out.innerHTML = '<div class="jerr">❌ JSON 解析失败：'+esc(e.message)+'</div>'; lastParsed=null; return; }
+  lastParsed = obj;
+  lastPretty = JSON.stringify(obj, null, 2);
+  if(jsonOpts.mode==='compress'){
+    const compact = JSON.stringify(obj);
+    lastPretty = compact;
+    out.innerHTML = '<div class="jplain">'+esc(compact)+'</div>';
+    return;
+  }
+  if(!jsonOpts.highlight){
+    out.innerHTML = '<div class="jplain">'+esc(lastPretty)+'</div>';
+    return;
+  }
+  out.innerHTML = nodeHtml('', obj, '');
+}
+function toggleCompress(){
+  const b = document.getElementById('btn-min');
+  if(jsonOpts.mode==='format'){
+    jsonOpts.mode='compress';
+    b.textContent='JSON格式化'; b.classList.add('active');
+  } else {
+    jsonOpts.mode='format';
+    b.textContent='JSON压缩'; b.classList.remove('active');
+  }
+  renderJsonTree();
+}
+function clearJson(){
+  document.getElementById('json-in').value='';
+  document.getElementById('json-tree').innerHTML='在左侧输入 JSON…';
+  lastParsed=null; lastPretty='';
+  showToast('已清空');
+}
+function copyJson(){
+  if(!lastPretty){ showToast('先格式化出结果再复制'); return; }
+  if(navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(lastPretty).then(()=>showToast('复制成功')).catch(()=>fallbackCopy());
+  } else fallbackCopy();
+}
+function fallbackCopy(){
+  const ta=document.createElement('textarea'); ta.value=lastPretty; document.body.appendChild(ta); ta.select();
+  try{ document.execCommand('copy'); showToast('复制成功'); }catch(e){ showToast('复制失败，请手动选中复制'); }
+  document.body.removeChild(ta);
+}
+let jsonTimer=null;
+document.getElementById('json-in').addEventListener('input', ()=>{
+  clearTimeout(jsonTimer);
+  jsonTimer=setTimeout(()=>{ if(val('json-in').trim()) renderJsonTree(); }, 500);
+});
+/* Demo 默认简单示例，打开即格式化 */
+document.getElementById('json-in').value = DEMO_SIMPLE;
+renderJsonTree();
+</script>
+</body></html>
