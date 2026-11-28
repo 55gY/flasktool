@@ -2,6 +2,8 @@
 
 8 个常用小工具的单页 Web 应用：JSON 格式化（sojson 式可折叠树形查看器）、时间戳转换、Base64、Hash（MD5/SHA1/SHA256）、UUID、密码生成、URL 编解码、文本工具。
 
+在线演示：https://b1x6hs6q-python-uppcoder.apps-4.websson.cloud/app/（Uppcoder Spark，公开访问；push 到 `main` 后自动部署）
+
 ## 特性
 
 - 按需加载：首次只加载默认工具（JSON），其余 7 个点到才拉取并缓存；另有 `/tool/all` 批量预取
