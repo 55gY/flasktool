@@ -1,23 +1,34 @@
-"""Flask 工具箱 v5 - 按需加载版
+"""Flask 工具箱 v5.2 - 按需加载版 + 状态页 + GitHub 自动部署
 - 首次只加载默认工具 JSON，其他 7 个工具点到才 fetch /tool/<name> 拉片段，拉过一次缓存
 - 全部弹窗换成自隐藏 Toast 提示框
 - 全部功能：左侧输入、右侧输出（无上下样式），输出区统一用 jright + jright-head
 - JSON 格式化：默认左右版本、JSON高亮、显示数据类型、显示数组角标，Demo 默认简单示例
   工具栏只剩：JSON压缩 | 展开 | 折叠 | 清空 | 复制，按钮颜色区分
 - JSON 树形查看器仿 sojson.com/simple_json.html
+- /status：状态页（版本、运行时长、工具列表，不含敏感信息）
+- /deploy：GitHub webhook，push 到 main 后自动 git pull，有更新就重启
+  需设环境变量 GITHUB_WEBHOOK_SECRET（与 GitHub webhook 的 Secret 一致），
+  重启命令默认走 supervisor（Uppcoder 的 framework 程序），可用 DEPLOY_RESTART_CMD 改
 
 跑法：pip install -r requirements.txt && python app.py
 Nodaroo：把 app.py + requirements.txt 传到 /home/container/ 根目录，
 PY_FILE=app.py，REQUIREMENTS_FILE=requirements.txt，启动即可。
+Uppcoder：仓库克隆到 ~/app，pip 装依赖，supervisor.d 里加 framework 程序，nginx /app/ 反代 8000。
 端口：优先读 PORT / SERVER_PORT，否则 8000。
 """
 import base64
 import gzip
 import hashlib
+import hmac
 import json
 import os
 import secrets
+import shlex
 import string
+import subprocess
+import sys
+import threading
+import time
 import urllib.parse
 import uuid
 from datetime import datetime, timezone
@@ -25,7 +36,8 @@ from datetime import datetime, timezone
 from flask import Flask, jsonify, request
 
 app = Flask(__name__)
-APP_VERSION = "5.1"  # 改版就升，/tool/* 缓存按版本走
+APP_VERSION = "5.2"  # 改版就升，/tool/* 缓存按版本走
+START_TIME = time.time()
 
 INDEX_HTML = r"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -93,7 +105,7 @@ html::-webkit-scrollbar,body::-webkit-scrollbar,.jwrap::-webkit-scrollbar,.jrigh
 .jplain{font-family:monospace;font-size:14px;padding:12px;white-space:pre-wrap;word-break:break-all}
 </style></head><body>
 <h1>🧰 Flask 工具箱</h1>
-<p class="muted">AJAX 单页版 · 左侧输入、右侧输出 · <a href="/health" target="_blank">/health</a></p>
+<p class="muted">AJAX 单页版 · 左侧输入、右侧输出 · <a href="status">状态页</a> · <a href="/health" target="_blank">/health</a></p>
 <div id="toast" class="toast"></div>
 <div class="tabs" id="tabs">
   <button data-tool="json" class="active">JSON 格式化</button>
@@ -434,9 +446,9 @@ def _optimize(resp):
                 resp.set_data(b"")
         except Exception:
             pass
-    elif path == "/":
+    elif path in ("/", "/status"):
         resp.headers["Cache-Control"] = "no-cache"
-    elif path.startswith("/api/"):
+    elif path.startswith("/api/") or path == "/deploy":
         resp.headers["Cache-Control"] = "no-store"
     # gzip：只压文本类、>200 字节的响应，Nodaroo 单文件、不用额外依赖
     try:
@@ -460,6 +472,77 @@ def index():
 @app.route("/health")
 def health():
     return jsonify({"status": "ok", "time": datetime.now(timezone.utc).isoformat()})
+
+@app.route("/status")
+def status():
+    """状态页：版本、运行时长、工具列表。不含敏感信息，可公开访问。"""
+    uptime = int(time.time() - START_TIME)
+    hours, rem = divmod(uptime, 3600)
+    minutes, seconds = divmod(rem, 60)
+    uptime_str = f"{hours}小时{minutes}分{seconds}秒" if hours else f"{minutes}分{seconds}秒"
+    tools = "".join(f"<li>{t}</li>" for t in
+                    ["JSON 格式化", "时间戳", "Base64", "Hash", "UUID", "密码生成", "URL 编解码", "文本工具"])
+    return (f"<!doctype html><html lang=\"zh-CN\"><head><meta charset=\"utf-8\">"
+            f"<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
+            f"<title>状态 · Flask 工具箱</title>"
+            f"<style>body{{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;"
+            f"padding:0 16px;line-height:1.8;color:#222}}h1{{font-size:22px}}"
+            f".ok{{color:#16a34a;font-weight:700}}ul{{padding-left:20px}}"
+            f".muted{{color:#6b7280;font-size:13px}}</style></head><body>"
+            f"<h1>🧰 Flask 工具箱</h1>"
+            f"<p>状态：<span class=\"ok\">● 运行中</span> · 版本 v{APP_VERSION}</p>"
+            f"<p>本次运行时长：{uptime_str}<br>启动时间（UTC）："
+            f"{datetime.fromtimestamp(START_TIME, tz=timezone.utc).strftime('%Y-%m-%d %H:%M:%S')}<br>"
+            f"Python：{sys.version.split()[0]} · 主机：{os.uname().nodename}</p>"
+            f"<p>工具（8 个）：</p><ul>{tools}</ul>"
+            f"<p><a href=\"./\">← 回工具箱</a> · <a href=\"health\">/health</a></p>"
+            f"<p class=\"muted\">Uppcoder Spark · 按需加载 + 批量预取 + waitress</p>"
+            f"</body></html>")
+
+def _deploy_async():
+    """后台执行：git pull，有更新才重启。脱离当前进程跑，重启不影响本次响应。"""
+    app_dir = os.path.dirname(os.path.abspath(__file__))
+    restart_cmd = os.environ.get(
+        "DEPLOY_RESTART_CMD",
+        "supervisorctl -c /home/uppcoder/.config/supervisord.conf restart framework "
+        "|| pkill -f 'app[.]py'",
+    )
+    script = (
+        "sleep 2\n"
+        f"cd {shlex.quote(app_dir)} || exit 1\n"
+        "OUT=$(git pull --ff-only 2>&1) || "
+        "{ echo \"$(date -Is) pull failed: $OUT\" >> deploy.log; exit 1; }\n"
+        "echo \"$(date -Is) pull: $OUT\" >> deploy.log\n"
+        "case \"$OUT\" in *\"Already up to date\"*) exit 0;; esac\n"
+        f"{restart_cmd} >> deploy.log 2>&1\n"
+    )
+    try:
+        subprocess.Popen(["sh", "-c", script], start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception as e:
+        app.logger.warning("deploy spawn failed: %s", e)
+
+@app.route("/deploy", methods=["POST"])
+def deploy():
+    """GitHub webhook：push 到 main 后自动更新。需配 GITHUB_WEBHOOK_SECRET 环境变量。
+    注意：GitHub 必须能直接访问到本地址，Uppcoder 环境要切成 Public 才收得到。"""
+    secret = os.environ.get("GITHUB_WEBHOOK_SECRET")
+    if not secret:
+        return jsonify({"ok": False, "error": "webhook 未配置"}), 503
+    sig = request.headers.get("X-Hub-Signature-256", "")
+    mac = hmac.new(secret.encode(), request.get_data(), hashlib.sha256).hexdigest()
+    if not hmac.compare_digest("sha256=" + mac, sig):
+        return jsonify({"ok": False, "error": "签名不对"}), 401
+    event = request.headers.get("X-GitHub-Event", "")
+    if event == "ping":
+        return jsonify({"ok": True, "msg": "pong"})
+    if event != "push":
+        return jsonify({"ok": True, "msg": f"忽略 {event}"})
+    payload = request.get_json(silent=True) or {}
+    if payload.get("ref") != "refs/heads/main":
+        return jsonify({"ok": True, "msg": "不是 main 分支，忽略"})
+    threading.Thread(target=_deploy_async, daemon=True).start()
+    return jsonify({"ok": True, "msg": "已收到，开始更新"}), 202
 
 @app.route("/api/now")
 def api_now():
@@ -559,7 +642,7 @@ def api_text():
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT") or os.environ.get("SERVER_PORT") or 8000)
-    print(f"Flask 工具箱 v5.1 running on http://0.0.0.0:{port}", flush=True)
+    print(f"Flask 工具箱 v{APP_VERSION} running on http://0.0.0.0:{port}", flush=True)
     try:
         from waitress import serve
         # waitress 支持 keep-alive + 多线程，Flask 开发服务器每次请求都会关连接
